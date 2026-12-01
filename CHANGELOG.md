@@ -4,6 +4,10 @@ Format basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Audit Rust** : `curve25519-dalek` 5.1.0 (RUSTSEC-2026-0620, multiplication scalaire AVX-512). Dépendance transitive d'`ed25519-dalek`, utilisée pour vérifier les mises à jour de signatures.
+
 ### Removed
 
 - **Scan de secrets Gitleaks** : le workflow Actions (push, pull request et lundi) est retiré. Le parcours complet de l'historique échouait chaque semaine sur d'anciennes fixtures de test, sans secret réel.
