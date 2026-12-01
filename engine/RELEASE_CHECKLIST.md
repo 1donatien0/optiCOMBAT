@@ -40,7 +40,7 @@ cases vides = ancrage plateforme / chantier restant.
 - [x] Soumission de hash cloud conditionnée au consentement (RGPD).
 - [x] Frontière FFI sûre (`catch_unwind`, `panic = abort` en release).
 - [x] Binding DPAPI Rust (`DpapiKeyProvider`, feature `windows-platform`) — implémenté ; feature désactivée par défaut, **non testée en CI** (à ajouter : `cargo test -p platform --features windows-platform`).
-- [x] `cargo audit` (RustSec) et CodeQL Rust en CI.
+- [x] CodeQL Rust en CI.
 - [ ] Signature du driver et de l'exécutable (certificat EV) — scripts `sign-release.ps1` + `verify-signatures.ps1` prêts.
 
 ## Intégration optiCOMBAT

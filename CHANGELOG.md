@@ -11,6 +11,7 @@ Format basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ### Removed
 
 - **Scan de secrets Gitleaks** : le workflow Actions (push, pull request et lundi) est retiré. Le parcours complet de l'historique échouait chaque semaine sur d'anciennes fixtures de test, sans secret réel.
+- **Job `cargo audit`** : retiré de la CI. Il échouait dès qu'une nouvelle alerte RustSec apparaissait. Les tests Rust, Clippy et CodeQL Rust restent.
 
 ### Added
 

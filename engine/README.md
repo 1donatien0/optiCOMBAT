@@ -59,7 +59,7 @@ cargo build -p opticombat-ffi --release
 
 Déploiement Windows : `scripts/build-engine.ps1` copie `opticombat_engine.dll` à côté de `optiCombat.exe` (sortie WinUI et publish) ; l’installateur l’embarque si elle existe.
 
-En CI (`.github/workflows/ci.yml`) : `cargo test --workspace` sous Windows et `cargo audit` ; CodeQL analyse le code Rust. La feature `windows-platform` (DPAPI, `ReadProcessMemory`) n’est pas activée par défaut et n’est donc pas testée en CI.
+En CI (`.github/workflows/ci.yml`) : `cargo test --workspace` sous Windows ; CodeQL analyse le code Rust. La feature `windows-platform` (DPAPI, `ReadProcessMemory`) n’est pas activée par défaut et n’est donc pas testée en CI.
 
 ## Pont C#
 

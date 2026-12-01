@@ -28,7 +28,7 @@
 - **Chemins sensibles** : restauration et scan IPC refusent System32, Windows, ProgramFiles, ProgramData, Startup.
 - **Secrets** : préférences (clé VirusTotal, Auth-Key abuse.ch) chiffrées DPAPI + HMAC ; la clé abuse.ch est masquée dans les journaux ; aucun secret dans le dépôt.
 - **Réseau** : VirusTotal (opt-in) n’envoie que le hash SHA-256. Avec une Auth-Key abuse.ch, le shell télécharge des exports publics (MalwareBazaar, URLhaus, ThreatFox) ; la clé voyage dans l’URL, aucun fichier de l’utilisateur n’est envoyé. La vérification de version interroge l’API GitHub des releases et ouvre la page de téléchargement, sans installer. clamd n’écoute que sur `127.0.0.1:3310`.
-- **CI** : `dotnet test` Release (**943** tests, couverture lignes mesurée **89,8 %** sur Windows, plancher 85 %, cible 90 %), `cargo test` (**170** cas, couverture mesurée 92,6 %, plancher 90 %), `cargo audit` ; CodeQL (C#, Rust, Actions), Dependency Review, Dependabot (NuGet, Cargo, Actions) ; publish + SBOM CycloneDX sur `main`. La bibliothèque native livrée s’appelle `opticombat_engine.dll`.
+- **CI** : `dotnet test` Release (**943** tests, couverture lignes mesurée **89,8 %** sur Windows, plancher 85 %, cible 90 %), `cargo test` (**170** cas, couverture mesurée 92,6 %, plancher 90 %) ; CodeQL (C#, Rust, Actions), Dependency Review, Dependabot (NuGet, Cargo, Actions) ; publish + SBOM CycloneDX sur `main`. La bibliothèque native livrée s’appelle `opticombat_engine.dll`.
 
 ## Threat model
 

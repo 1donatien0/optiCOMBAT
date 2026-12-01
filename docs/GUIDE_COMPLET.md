@@ -85,7 +85,7 @@ optiCombat.Service.exe  →  optiCombat.exe --service-host
 ├── Directory.Build.props        ← Version 1.0.0, NetAnalyzers latest-recommended, TreatWarningsAsErrors (Release)
 ├── .editorconfig · .gitattributes
 ├── .github/
-│   ├── workflows/ci.yml         ← Format C#/Rust, tests C# + couverture, clippy + tests/couverture Rust, cargo audit, publish + SBOM (main)
+│   ├── workflows/ci.yml         ← Format C#/Rust, tests C# + couverture, clippy + tests/couverture Rust, publish + SBOM (main)
 │   ├── workflows/codeql.yml     ← CodeQL C#, Rust, Actions
 │   ├── workflows/dependency-review.yml
 │   └── dependabot.yml           ← NuGet, Cargo, GitHub Actions
@@ -645,7 +645,7 @@ cargo test --workspace --manifest-path engine/Cargo.toml
 
 | Workflow | Déclencheur | Contenu |
 |---|---|---|
-| `ci.yml` | push / PR `main`, `dev` | Contrôle des thèmes WinUI, build Release, tests + couverture (**plancher 85 %**, cible 90 %), format C# / Rust, clippy `-D warnings`, tests + couverture Rust (**plancher 90 %**, cible 95 %), `cargo audit` ; sur `main` : publish win-x64 + SBOM CycloneDX (artefacts) |
+| `ci.yml` | push / PR `main`, `dev` | Contrôle des thèmes WinUI, build Release, tests + couverture (**plancher 85 %**, cible 90 %), format C# / Rust, clippy `-D warnings`, tests + couverture Rust (**plancher 90 %**, cible 95 %) ; sur `main` : publish win-x64 + SBOM CycloneDX (artefacts) |
 | `codeql.yml` | push / PR + hebdo | CodeQL C#, Rust, GitHub Actions |
 | `dependency-review.yml` | PR | Bloque les dépendances vulnérables *high* |
 | `dependabot.yml` | hebdo | NuGet, Cargo (`engine/`), Actions → PRs groupées (mineur/patch) vers `dev` ; branches `dependabot/…` temporaires, à fermer après reprise sous `dev` |
