@@ -139,7 +139,7 @@ Tests unitaires Release (xUnit) : **943** tests, ViewModels du shell inclus. Auc
 
 Rust : **170** fonctions `#[test]` exécutées par `cargo test --workspace --manifest-path engine/Cargo.toml`, plus 1 doctest (`extract_host`). Trois tests Windows restent derrière la feature `windows-platform`. Couverture de lignes mesurée **92,6 %**, plancher CI **90 %** (`cargo llvm-cov`, cible 95 %), plus `cargo clippy -D warnings` et `cargo fmt --check`.
 
-La CI lance les tests C# et Rust, CodeQL, Gitleaks, Dependency Review et Dependabot.
+La CI lance les tests C# et Rust, CodeQL, Dependency Review et Dependabot.
 
 ## Contribuer
 

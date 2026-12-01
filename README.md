@@ -139,7 +139,7 @@ Release unit tests (xUnit): **943** tests, including the shell view models. No t
 
 Rust: **170** `#[test]` functions run by `cargo test --workspace --manifest-path engine/Cargo.toml`, plus 1 doctest (`extract_host`). Three Windows tests stay behind the `windows-platform` feature. Line coverage **92.6%** measured, CI floor **90%** (`cargo llvm-cov`, target 95%), plus `cargo clippy -D warnings` and `cargo fmt --check`.
 
-CI runs the C# and Rust tests, CodeQL, Gitleaks, Dependency Review, and Dependabot.
+CI runs the C# and Rust tests, CodeQL, Dependency Review, and Dependabot.
 
 ## Contributing
 

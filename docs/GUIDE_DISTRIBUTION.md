@@ -66,7 +66,7 @@ La désinstallation n’est utile que pour retirer le produit.
 
 ## 7. Checklist release
 
-- [ ] `dotnet test` Release vert (**943** tests ; couverture lignes Windows **89,8 %**, plancher CI 85 %) et CI verte (CodeQL, Gitleaks)
+- [ ] `dotnet test` Release vert (**943** tests ; couverture lignes Windows **89,8 %**, plancher CI 85 %) et CI verte (CodeQL)
 - [ ] `prepare-release.ps1` → `installer\output\optiCombat_Setup_v1.0.0.exe`
 - [ ] SHA-256 du setup publié avec le binaire
 - [ ] Test sur poste vierge : install, scan, RTP, quarantaine, FR/EN

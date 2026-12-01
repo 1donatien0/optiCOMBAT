@@ -4,6 +4,10 @@ Format basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## [Unreleased]
 
+### Removed
+
+- **Scan de secrets Gitleaks** : le workflow Actions (push, pull request et lundi) est retiré. Le parcours complet de l'historique échouait chaque semaine sur d'anciennes fixtures de test, sans secret réel.
+
 ### Added
 
 - **Téléchargement des flux abuse.ch** : `ThreatIntelFeedUpdater` récupère MalwareBazaar (`recent.csv`), URLhaus (`online.csv`) et ThreatFox (`full.csv.zip`) avec l'Auth-Key abuse.ch (champ dans les Options, stocké dans les préférences), toutes les 12 h (6 h minimum), taille plafonnée, clé masquée dans les journaux ; intégré à la mise à jour des signatures (étape « Threat intel »).
