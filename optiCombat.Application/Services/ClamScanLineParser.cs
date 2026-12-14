@@ -55,6 +55,8 @@ namespace optiCombat.Services
                 };
                 result.Threats.Add(threat);
 
+                result.FilesScanned++;
+
                 progress?.Report(ClamProgress(result, ScanPhase.ThreatFound,
                     $"{threat.VirusName} — {filePath}", filePath, threat));
                 return;

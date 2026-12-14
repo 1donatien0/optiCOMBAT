@@ -127,11 +127,12 @@ public sealed class ClamdTests : IDisposable
         var file = await engine.ScanFileAsync(bad);
         Assert.Equal(ScanStatus.Completed, file.Status);
         Assert.Equal("Win.Test.Clamd", Assert.Single(file.Threats).VirusName);
+        Assert.Equal(1, file.FilesScanned);
         Assert.Equal("clamd", ClamdEngine.LastMode);
 
         var folder = await engine.ScanFolderAsync(_samples);
         Assert.Single(folder.Threats);
-        Assert.Equal(1, folder.FilesScanned);
+        Assert.Equal(2, folder.FilesScanned);
 
         var list = await engine.ScanFileListAsync(new[] { bad, ok, Path.Combine(_samples, "absent") }, _samples);
         Assert.Equal(2, list.Threats.Count); // un SCAN par fichier existant
