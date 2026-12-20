@@ -187,35 +187,46 @@ namespace optiCombat.Services
                 return;
             _recentScans[filePath] = now;
 
-            await Task.Delay(SettleDelay).ConfigureAwait(false);
-            if (!File.Exists(filePath) || _exclusions.Current.IsFileExcluded(filePath))
-                return;
-
-            await _scanSemaphore.WaitAsync().ConfigureAwait(false);
+            var scanned = false;
             try
             {
-                var result = await _scanGateway.ScanFileAsync(filePath).ConfigureAwait(false);
-                DetectionHistoryRecorder.Record(_logger, _uiEvents, result, filePath);
-                foreach (var threat in result.Threats)
-                {
-                    _notifications.ShowThreatDetected(threat);
-                    if (_exclusions.Current.AutoQuarantineEnabled)
-                    {
-                        // La copie de sécurité éventuelle est faite par QuarantineManager.Quarantine.
-                        if (_quarantineManager.Quarantine(threat, result.SessionId))
-                            _notifications.ShowQuarantined(threat);
-                    }
+                await Task.Delay(SettleDelay).ConfigureAwait(false);
+                if (!File.Exists(filePath) || _exclusions.Current.IsFileExcluded(filePath))
+                    return;
 
-                    ThreatDetected?.Invoke(this, threat);
+                await _scanSemaphore.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    var result = await _scanGateway.ScanFileAsync(filePath).ConfigureAwait(false);
+                    scanned = true;
+                    _recentScans[filePath] = DateTime.UtcNow;
+                    DetectionHistoryRecorder.Record(_logger, _uiEvents, result, filePath);
+                    foreach (var threat in result.Threats)
+                    {
+                        _notifications.ShowThreatDetected(threat);
+                        if (_exclusions.Current.AutoQuarantineEnabled)
+                        {
+                            // La copie de sécurité éventuelle est faite par QuarantineManager.Quarantine.
+                            if (_quarantineManager.Quarantine(threat, result.SessionId))
+                                _notifications.ShowQuarantined(threat);
+                        }
+
+                        ThreatDetected?.Invoke(this, threat);
+                    }
                 }
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Warn("ProcessStartMonitor", $"Scan {filePath}", ex);
+                catch (Exception ex)
+                {
+                    AppLogger.Warn("ProcessStartMonitor", $"Scan {filePath}", ex);
+                }
+                finally
+                {
+                    _scanSemaphore.Release();
+                }
             }
             finally
             {
-                _scanSemaphore.Release();
+                if (!scanned)
+                    _recentScans.TryRemove(new KeyValuePair<string, DateTime>(filePath, now));
             }
         }
 
