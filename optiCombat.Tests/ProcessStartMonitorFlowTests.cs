@@ -98,4 +98,35 @@ public sealed class ProcessStartMonitorFlowTests : IDisposable
 
         await _monitor.OnProcessStarted("crash.exe", 1, null);
     }
+
+    [Fact]
+    public async Task Missing_file_does_not_suppress_subsequent_scan_once_created()
+    {
+        var exe = Path.Combine(_iso.Root, "delayed.exe");
+        _monitor.ImagePathProbe = _ => exe;
+
+        await _monitor.OnProcessStarted("delayed.exe", 1, null);
+        Assert.Equal(0, _iso.Clam.Calls);
+
+        File.WriteAllText(exe, "payload");
+        await _monitor.OnProcessStarted("delayed.exe", 2, null);
+        Assert.Equal(1, _iso.Clam.Calls);
+
+        await _monitor.OnProcessStarted("delayed.exe", 3, null);
+        Assert.Equal(1, _iso.Clam.Calls);
+    }
+
+    [Fact]
+    public async Task Failed_scan_does_not_suppress_subsequent_retry()
+    {
+        var exe = _iso.CreateFile("flaky.exe");
+        _iso.Clam.ThrowOnScan = new IOException("moteur arrêté");
+        _monitor.ImagePathProbe = _ => exe;
+
+        await _monitor.OnProcessStarted("flaky.exe", 1, null);
+
+        _iso.Clam.ThrowOnScan = null;
+        await _monitor.OnProcessStarted("flaky.exe", 2, null);
+        Assert.Equal(2, _iso.Clam.Calls);
+    }
 }
