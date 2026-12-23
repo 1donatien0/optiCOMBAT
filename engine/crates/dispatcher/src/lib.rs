@@ -185,8 +185,20 @@ impl Dispatcher {
 
     /// Exécute les moteurs sur la cible, puis déballe si c'est une archive.
     fn scan_all(&self, path: &Path, data: &[u8], depth: u8) -> Vec<EngineResult> {
-        let mut results = self.run_engines(path, data);
-        let kind = detect_kind(data, path);
+        self.scan_all_as(path, path, data, depth)
+    }
+
+    /// Comme [`Self::scan_all`], mais classe le fichier à partir de `kind_path`
+    /// (nom d'origine d'un membre d'archive) tout en lisant le fichier temporaire `path`.
+    fn scan_all_as(
+        &self,
+        path: &Path,
+        kind_path: &Path,
+        data: &[u8],
+        depth: u8,
+    ) -> Vec<EngineResult> {
+        let mut results = self.run_engines(path, kind_path, data);
+        let kind = detect_kind(data, kind_path);
         if matches!(kind, FileKind::Archive) && depth < MAX_ARCHIVE_DEPTH {
             results.extend(self.scan_archive(data, depth));
         }
@@ -194,8 +206,8 @@ impl Dispatcher {
     }
 
     /// Applique les moteurs pertinents à un fichier (sans déballage).
-    fn run_engines(&self, path: &Path, data: &[u8]) -> Vec<EngineResult> {
-        let kind = detect_kind(data, path);
+    fn run_engines(&self, path: &Path, kind_path: &Path, data: &[u8]) -> Vec<EngineResult> {
+        let kind = detect_kind(data, kind_path);
         // Le contenu est partagé avec tous les moteurs : une seule lecture disque.
         let ctx = ScanContext::new(path.to_path_buf(), kind, data.len() as u64)
             .with_data(std::sync::Arc::from(data));
@@ -289,7 +301,8 @@ impl Dispatcher {
             let Some(tmp) = write_unique_temp(depth, &name, &buf) else {
                 continue;
             };
-            let mut member = self.scan_all(&tmp, &buf, depth + 1);
+            let kind_name = member_basename(&name);
+            let mut member = self.scan_all_as(&tmp, Path::new(kind_name), &buf, depth + 1);
             let _ = std::fs::remove_file(&tmp);
             // Trace le membre dans chaque explication pour l'auditabilité.
             for r in &mut member {
@@ -308,6 +321,11 @@ const MAX_ARCHIVE_DEPTH: u8 = 2;
 const MAX_ARCHIVE_ENTRIES: usize = 256;
 const MAX_MEMBER_SIZE: u64 = 64 * 1024 * 1024;
 const MAX_ARCHIVE_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Extrait uniquement le dernier segment d'un nom de membre ZIP (sans le joindre au disque).
+fn member_basename(name: &str) -> &str {
+    name.rsplit(['/', '\\']).next().unwrap_or(name)
+}
 
 /// Crée un fichier temporaire exclusif (`create_new`) pour un membre d'archive.
 fn write_unique_temp(depth: u8, name: &str, data: &[u8]) -> Option<std::path::PathBuf> {
@@ -733,5 +751,56 @@ mod tests {
             .unwrap();
         assert_eq!(d.verdict, Verdict::Clean);
         let _ = std::fs::remove_file(p);
+    }
+
+    #[test]
+    fn zip_member_routes_script_and_office_from_original_extension() {
+        let disp = Dispatcher::with_reputation(ReputationEngine::from_env());
+
+        // 1) A .ps1 inside a ZIP has an extension-less sanitized temp file,
+        //    but must still be routed as FileKind::Script so the sandbox runs.
+        assert_eq!(
+            detect_kind(
+                b"Write-Host 1",
+                Path::new(member_basename("folder/payload.ps1"))
+            ),
+            FileKind::Script
+        );
+        assert_eq!(
+            detect_kind(b"Write-Host 1", Path::new(member_basename("../RUN.PS1"))),
+            FileKind::Script
+        );
+        let script_zip = zip_bytes(&[("folder/payload.ps1", b"Write-Host 'hi'")], &[]);
+        let script_results = disp.scan_archive(&script_zip, 0);
+        assert!(
+            script_results.iter().any(|r| r.engine == "sandbox"),
+            "sandbox must run on .ps1 extracted from ZIP: {script_results:?}"
+        );
+
+        // 2) A .docm (PK header) inside a ZIP must be classified as OfficeDocument
+        //    rather than Archive, so the sandbox runs and it is not unpacked as a nested ZIP.
+        let docm_bytes = zip_bytes(&[("word/document.xml", b"powershell -enc ZQ==")], &[]);
+        assert_eq!(
+            detect_kind(&docm_bytes, Path::new(member_basename("docs/Rapport.DOCM"))),
+            FileKind::OfficeDocument
+        );
+        let office_zip = zip_bytes(&[("docs/Rapport.DOCM", &docm_bytes)], &[]);
+        let office_results = disp.scan_archive(&office_zip, 0);
+        assert!(
+            office_results.iter().any(|r| r.engine == "sandbox"),
+            "sandbox must run on .docm extracted from ZIP: {office_results:?}"
+        );
+        assert!(
+            office_results.iter().all(|r| r
+                .detections
+                .iter()
+                .all(|d| !d.explanation.contains("[zip:word/document.xml]"))),
+            "OOXML .docm must not be unpacked as a nested ZIP archive: {office_results:?}"
+        );
+
+        // 3) Temp file name stays sanitized without the original extension.
+        let tmp_file = write_unique_temp(0, "../folder/payload.ps1", b"x").unwrap();
+        assert!(tmp_file.extension().is_none());
+        let _ = std::fs::remove_file(tmp_file);
     }
 }
