@@ -67,6 +67,26 @@ public sealed class OrchestratorNativeTests : IDisposable
     }
 
     [Fact]
+    public async Task Native_list_scan_with_an_unreadable_reply_is_not_clean()
+    {
+        var native = Native();
+        var reply = native.NativeScanJson;
+        native.NativeScanJson = p => p.EndsWith("odd.txt", StringComparison.Ordinal) ? "{not json" : reply(p);
+        var orch = Create(native);
+        var ok = Sample("ok.txt");
+        var odd = Sample("odd.txt");
+
+        var list = await orch.ScanFileListAsync(new[] { odd, ok }, _dir);
+        Assert.Equal(ScanStatus.Error, list.Status);
+        Assert.Equal(1, list.FilesScanned);
+        Assert.Equal(1, list.FilesSkipped);
+
+        var withThreat = await orch.ScanFileListAsync(new[] { odd, Sample("bad.exe") }, _dir);
+        Assert.Equal(ScanStatus.Completed, withThreat.Status);
+        Assert.Single(withThreat.Threats);
+    }
+
+    [Fact]
     public async Task Native_quick_scan_is_delegated()
     {
         // Pas de scan complet ici : il parcourrait tous les disques fixes du poste de CI.

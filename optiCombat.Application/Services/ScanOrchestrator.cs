@@ -211,10 +211,13 @@ namespace optiCombat.Services
                 ct.ThrowIfCancellationRequested();
                 var one = await _optiCombat!.ScanFileAsync(file, progress, ct).ConfigureAwait(false);
                 aggregate.FilesScanned += one.FilesScanned;
+                aggregate.FilesSkipped += one.FilesSkipped;
+                aggregate.FilesFailed += one.FilesFailed;
                 aggregate.Threats.AddRange(one.Threats);
             }
 
             aggregate.FinishedAt = DateTime.Now;
+            aggregate.ApplyFailedFiles();
             return aggregate;
         }
 

@@ -6,6 +6,7 @@ Format basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Fixed
 
+- **Réponse illisible du moteur natif** : un fichier pour lequel `opticombat_engine.dll` renvoie une réponse vide, un JSON invalide ou un JSON sans verdict n'est plus compté comme propre. Il est compté comme ignoré, et un scan sans menace se termine alors en erreur au lieu de « aucune menace » (#64).
 - **Audit Rust** : `curve25519-dalek` 5.1.0 (RUSTSEC-2026-0620, multiplication scalaire AVX-512). Dépendance transitive d'`ed25519-dalek`, utilisée pour vérifier les mises à jour de signatures.
 
 ### Removed

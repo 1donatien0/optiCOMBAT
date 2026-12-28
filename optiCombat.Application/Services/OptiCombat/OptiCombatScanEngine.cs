@@ -308,13 +308,25 @@ namespace optiCombat.Services.OptiCombat
                 return;
             }
 
-            if (string.IsNullOrEmpty(json)) return;
+            if (string.IsNullOrEmpty(json))
+            {
+                MarkUnreadableReply(filePath, result, "réponse vide");
+                return;
+            }
 
             try
             {
                 using var doc = JsonDocument.Parse(json);
                 var root = doc.RootElement;
-                var verdict = root.GetPropertyOrDefault("verdict", "Clean");
+                // Sans verdict lisible, rien ne dit que le fichier est propre.
+                if (root.ValueKind != JsonValueKind.Object
+                    || !root.TryGetProperty("verdict", out var verdictElement)
+                    || verdictElement.ValueKind != JsonValueKind.String)
+                {
+                    MarkUnreadableReply(filePath, result, "verdict absent");
+                    return;
+                }
+                var verdict = verdictElement.GetString()!;
                 // Seul un verdict Malicious devient une menace (et peut donc être mis en
                 // quarantaine automatiquement). Un verdict Suspicious — heuristique seule —
                 // est journalisé : auparavant chaque indice devenait une « menace » distincte.
@@ -374,7 +386,23 @@ namespace optiCombat.Services.OptiCombat
                     FilesScanned = result.FilesScanned,
                 });
             }
-            catch (JsonException) { /* JSON inattendu : on ignore, fichier traité comme propre */ }
+            catch (JsonException)
+            {
+                MarkUnreadableReply(filePath, result, "JSON invalide");
+            }
+        }
+
+        /// <summary>
+        /// Réponse native illisible : le fichier n'a pas été analysé. Il compte comme ignoré,
+        /// jamais comme propre ; <see cref="ScanResult.ApplyFailedFiles"/> en tient compte à la fin.
+        /// </summary>
+        private static void MarkUnreadableReply(string filePath, ScanResult result, string reason)
+        {
+            result.FilesScanned--;
+            result.FilesSkipped++;
+            result.FilesFailed++;
+            AppLogger.Warn("OptiCombatScanEngine",
+                $"Réponse du moteur natif illisible ({reason}), fichier non analysé : {PathRedaction.RedactPath(filePath)}");
         }
 
         private void ScanTree(string root, ScanResult result, IProgress<ScanProgress>? progress, CancellationToken ct)
@@ -450,6 +478,7 @@ namespace optiCombat.Services.OptiCombat
             result.FinishedAt = DateTime.Now;
             if (result.Status == ScanStatus.Error) return;
             result.Status = ct.IsCancellationRequested ? ScanStatus.Cancelled : ScanStatus.Completed;
+            result.ApplyFailedFiles();
         }
     }
 

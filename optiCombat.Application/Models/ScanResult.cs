@@ -37,6 +37,9 @@ namespace optiCombat.Models
         /// <summary>Nombre de fichiers ignorés (exclusions ou dossier d'installation).</summary>
         public int FilesSkipped { get; set; }
 
+        /// <summary>Fichiers dont l'analyse a échoué (inclus dans <see cref="FilesSkipped"/>).</summary>
+        internal int FilesFailed { get; set; }
+
         /// <summary>Volume total scanné en octets (remontés par clamscan).</summary>
         public long TotalBytesScanned { get; set; }
 
@@ -59,6 +62,18 @@ namespace optiCombat.Models
 
         /// <summary><c>true</c> si le scan est terminé sans aucune menace.</summary>
         public bool IsClean => Status == ScanStatus.Completed && ThreatsFound == 0;
+
+        /// <summary>
+        /// Un scan terminé sans menace mais avec des fichiers non analysés n'est pas « propre » :
+        /// il passe en erreur. Si des menaces ont été trouvées, l'état reste
+        /// <see cref="ScanStatus.Completed"/> pour qu'elles soient affichées et traitées.
+        /// </summary>
+        internal void ApplyFailedFiles()
+        {
+            if (FilesFailed == 0 || !IsClean) return;
+            Status = ScanStatus.Error;
+            ErrorMessage = $"Réponse du moteur natif illisible : {FilesFailed} fichier(s) non analysé(s)";
+        }
 
         /// <summary>Résumé d'une ligne adapté à l'état courant du scan.</summary>
         public string SummaryDisplay =>

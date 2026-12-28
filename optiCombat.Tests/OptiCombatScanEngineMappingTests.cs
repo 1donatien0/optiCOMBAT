@@ -82,12 +82,41 @@ public sealed class OptiCombatScanEngineMappingTests : IDisposable
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    [InlineData("pas du json")]
-    public async Task Empty_or_invalid_json_is_treated_as_clean(string? json)
+    [InlineData("{not json")]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    [InlineData("""{"verdict":3}""")]
+    public async Task Unreadable_reply_is_an_error_and_not_a_clean_file(string? json)
     {
         var result = await Engine(_ => json).ScanFileAsync(File1());
+
         Assert.Empty(result.Threats);
-        Assert.Equal(ScanStatus.Completed, result.Status);
+        Assert.False(result.IsClean);
+        Assert.Equal(ScanStatus.Error, result.Status);
+        Assert.Contains("illisible", result.ErrorMessage, StringComparison.Ordinal);
+        Assert.Equal(0, result.FilesScanned);
+        Assert.Equal(1, result.FilesSkipped);
+    }
+
+    [Theory]
+    [InlineData("Clean", ScanStatus.Error, 0)]
+    [InlineData("Malicious", ScanStatus.Completed, 2)]
+    public async Task Folder_scan_goes_on_after_an_unreadable_reply(string others, ScanStatus status, int threats)
+    {
+        File1("a.bin");
+        File1("bad.bin");
+        File1("z.bin");
+        var engine = Engine(p => p.EndsWith("bad.bin", StringComparison.Ordinal)
+            ? "{not json"
+            : Json(others, true, ("yara", "Rule", 80)));
+
+        var result = await engine.ScanFolderAsync(_dir);
+
+        Assert.Equal(2, result.FilesScanned);
+        Assert.Equal(1, result.FilesSkipped);
+        Assert.Equal(threats, result.Threats.Count);
+        Assert.Equal(status, result.Status);
+        Assert.False(result.IsClean);
     }
 
     [Fact]
