@@ -354,26 +354,37 @@ public static class SystemCleanService
         return string.Empty;
     }
 
+    /// <summary>
+    /// Même portée que <c>SearchOption.AllDirectories</c> (fichiers cachés et système inclus),
+    /// sans abandonner l'arbre dès qu'un sous-dossier refuse le listing.
+    /// </summary>
+    private static readonly EnumerationOptions CleanTreeEnumeration = new()
+    {
+        RecurseSubdirectories = false,
+        IgnoreInaccessible = false,
+        AttributesToSkip = 0,
+        ReturnSpecialDirectories = false,
+    };
+
     private static long MeasureDir(string path)
     {
         if (string.IsNullOrEmpty(path) || !Directory.Exists(path))
             return 0;
 
+        long total = 0;
         try
         {
-            long total = 0;
-            foreach (var f in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+            foreach (var f in EnumerateFilesSkippingBlocked(path))
             {
                 try { total += new FileInfo(f).Length; }
                 catch (Exception ex) { AppLogger.Warn("SystemCleanService", $"Measure skip {f}", ex); }
             }
-            return total;
         }
         catch (Exception ex)
         {
             AppLogger.Warn("SystemCleanService", $"Measure failed {path}", ex);
-            return 0;
         }
+        return total;
     }
 
     private static long CleanDir(string path)
@@ -384,7 +395,7 @@ public static class SystemCleanService
         long freed = 0;
         try
         {
-            foreach (var f in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+            foreach (var f in EnumerateFilesSkippingBlocked(path))
             {
                 try
                 {
@@ -400,6 +411,48 @@ public static class SystemCleanService
             AppLogger.Warn("SystemCleanService", $"Clean failed {path}", ex);
         }
         return freed;
+    }
+
+    /// <summary>
+    /// Parcourt <paramref name="root"/> dossier par dossier. Un listing refusé est journalisé
+    /// et ignoré ; les dossiers voisins restent visités.
+    /// </summary>
+    private static IEnumerable<string> EnumerateFilesSkippingBlocked(string root)
+    {
+        var pending = new Stack<string>();
+        pending.Push(root);
+
+        while (pending.Count > 0)
+        {
+            var dir = pending.Pop();
+            string[] files;
+            try
+            {
+                files = Directory.GetFiles(dir, "*", CleanTreeEnumeration);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+            {
+                AppLogger.Warn("SystemCleanService", $"Skip unlistable {dir}", ex);
+                continue;
+            }
+
+            foreach (var file in files)
+                yield return file;
+
+            string[] children;
+            try
+            {
+                children = Directory.GetDirectories(dir, "*", CleanTreeEnumeration);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+            {
+                AppLogger.Warn("SystemCleanService", $"Skip unlistable {dir}", ex);
+                continue;
+            }
+
+            foreach (var child in children)
+                pending.Push(child);
+        }
     }
 
     [DllImport("Shell32.dll", CharSet = CharSet.Unicode)]

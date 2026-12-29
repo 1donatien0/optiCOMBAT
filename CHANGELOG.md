@@ -7,6 +7,7 @@ Format basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ### Fixed
 
 - **clamd** : le démon démarre aussi quand le chemin du profil Windows contient une espace. S'il s'arrête avant de répondre, l'analyse bascule aussitôt sur clamscan, et les analyses suivantes ne relancent clamd qu'après une minute (#47).
+- **Nettoyage** : un sous-dossier impossible à lister n'interrompt plus l'analyse ni la suppression. Analyze conserve les octets déjà lus au lieu d'afficher 0, Clean traite le reste de l'arbre, et le dossier bloqué est journalisé (#46).
 - **Audit Rust** : `curve25519-dalek` 5.1.0 (RUSTSEC-2026-0620, multiplication scalaire AVX-512). Dépendance transitive d'`ed25519-dalek`, utilisée pour vérifier les mises à jour de signatures.
 
 ### Removed
