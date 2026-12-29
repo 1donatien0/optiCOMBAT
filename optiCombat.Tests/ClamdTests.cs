@@ -252,6 +252,123 @@ public sealed class ClamdTests : IDisposable
         Assert.False(silent.IsProcessRunning);
     }
 
+    [Theory]
+    [InlineData("Jean Pierre")]
+    [InlineData("JeanPierre")]
+    public async Task Host_passes_the_config_path_as_one_argument(string profile)
+    {
+        OpticombatDataRoots.TestRootOverride = Path.Combine(_root, profile);
+        var conf = ClamdConfSupport.GetConfPath();
+        var expected = "--config-file=" + conf;
+
+        var bin = Path.Combine(_root, "clamav3");
+        var clamd = FakeTools.Install(bin, "clamd.exe");
+        FakeTools.Script(clamd, delayMs: 30_000);
+
+        // Le faux démon ne répond que s'il a reçu le chemin complet de la configuration.
+        using var host = new ClamdHost(bin, Path.Combine(_root, "db"), _ =>
+        {
+            try
+            {
+                var calls = FakeTools.Calls(clamd);
+                return Task.FromResult(calls.Count == 1 && calls[0].SequenceEqual(new[] { expected }));
+            }
+            catch (IOException)
+            {
+                return Task.FromResult(false);
+            }
+        }, TimeSpan.FromSeconds(10));
+
+        Assert.True(await host.EnsureRunningAsync());
+        Assert.True(host.IsProcessRunning);
+        Assert.True(File.Exists(conf));
+        Assert.Equal(expected, Assert.Single(Assert.Single(FakeTools.Calls(clamd))));
+    }
+
+    [Fact]
+    public async Task Host_gives_up_early_when_clamd_exits_and_backs_off()
+    {
+        var bin = Path.Combine(_root, "clamav4");
+        var clamd = FakeTools.Install(bin, "clamd.exe");
+        FakeTools.Script(clamd, exit: 1);
+        using var host = new ClamdHost(bin, _root, _ => Task.FromResult(false), TimeSpan.FromSeconds(30),
+            TimeSpan.FromMinutes(5));
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.False(await host.EnsureRunningAsync());
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15), $"Attente trop longue : {watch.Elapsed}");
+        Assert.False(host.IsProcessRunning);
+        Assert.Single(FakeTools.Calls(clamd));
+
+        Assert.False(await host.EnsureRunningAsync()); // délai avant relance : pas de nouveau processus
+        Assert.Single(FakeTools.Calls(clamd));
+
+        host.Stop(); // un arrêt explicite lève le délai
+        Assert.False(await host.EnsureRunningAsync());
+        Assert.Equal(2, FakeTools.Calls(clamd).Count);
+    }
+
+    [Fact]
+    public async Task Host_retries_once_the_backoff_has_elapsed()
+    {
+        var bin = Path.Combine(_root, "clamav5");
+        var clamd = FakeTools.Install(bin, "clamd.exe");
+        FakeTools.Script(clamd, when: "1", exit: 1);
+        FakeTools.Script(clamd, delayMs: 30_000);
+        var backoff = TimeSpan.FromMilliseconds(200);
+        using var host = new ClamdHost(bin, _root, _ =>
+        {
+            try { return Task.FromResult(FakeTools.Calls(clamd).Count >= 2); }
+            catch (IOException) { return Task.FromResult(false); }
+        }, TimeSpan.FromSeconds(10), backoff);
+
+        Assert.False(await host.EnsureRunningAsync());
+        await Task.Delay(backoff + TimeSpan.FromMilliseconds(100));
+        Assert.True(await host.EnsureRunningAsync());
+        Assert.Equal(2, FakeTools.Calls(clamd).Count);
+    }
+
+    [Fact]
+    public async Task Host_backs_off_when_clamd_cannot_be_launched()
+    {
+        var bin = Path.Combine(_root, "clamav6");
+        Directory.CreateDirectory(bin);
+        File.WriteAllText(Path.Combine(bin, "clamd.exe"), "not an executable");
+        using var host = new ClamdHost(bin, _root, _ => Task.FromResult(false), TimeSpan.FromSeconds(10),
+            TimeSpan.FromMinutes(5));
+
+        Assert.False(await host.EnsureRunningAsync());
+        var conf = ClamdConfSupport.GetConfPath();
+        File.Delete(conf);
+
+        Assert.False(await host.EnsureRunningAsync());
+        Assert.False(File.Exists(conf)); // aucune nouvelle tentative de démarrage
+    }
+
+    [Fact]
+    public async Task Host_stops_waiting_when_stopped_during_startup()
+    {
+        var bin = Path.Combine(_root, "clamav7");
+        var clamd = FakeTools.Install(bin, "clamd.exe");
+        FakeTools.Script(clamd, delayMs: 30_000);
+        var pings = 0;
+        ClamdHost? host = null;
+        host = new ClamdHost(bin, _root, _ =>
+        {
+            if (Interlocked.Increment(ref pings) == 3)
+                host!.Stop();
+            return Task.FromResult(false);
+        }, TimeSpan.FromSeconds(30));
+
+        using (host)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            Assert.False(await host.EnsureRunningAsync());
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15), $"Attente trop longue : {watch.Elapsed}");
+            Assert.False(host.IsProcessRunning);
+        }
+    }
+
     [Fact]
     public void Conf_is_written_with_excludes_under_the_redirected_root()
     {
