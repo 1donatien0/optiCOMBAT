@@ -15,8 +15,12 @@ namespace optiCombat.Services
         private readonly string _clamdExe;
         private readonly string _databaseDir;
         private readonly Func<CancellationToken, Task<bool>> _ping;
+        private static readonly TimeSpan DefaultRetryBackoff = TimeSpan.FromMinutes(1);
+
         private readonly TimeSpan _startTimeout;
+        private readonly TimeSpan _retryBackoff;
         private Process? _process;
+        private DateTime _retryAfterUtc = DateTime.MinValue;
         private bool _disposed;
 
         public static ClamdHost Shared
@@ -37,14 +41,16 @@ namespace optiCombat.Services
         {
         }
 
-        /// <summary>Constructeur de test : sonde PING et délai de démarrage injectés.</summary>
+        /// <summary>Constructeur de test : sonde PING, délai de démarrage et délai avant relance injectés.</summary>
         internal ClamdHost(
-            string clamavBinDir, string databaseDir, Func<CancellationToken, Task<bool>> ping, TimeSpan startTimeout)
+            string clamavBinDir, string databaseDir, Func<CancellationToken, Task<bool>> ping, TimeSpan startTimeout,
+            TimeSpan? retryBackoff = null)
         {
             _clamdExe = Path.Combine(clamavBinDir, "clamd.exe");
             _databaseDir = databaseDir;
             _ping = ping;
             _startTimeout = startTimeout;
+            _retryBackoff = retryBackoff ?? DefaultRetryBackoff;
         }
 
         /// <summary>Processus clamd lancé par cet hôte et toujours actif.</summary>
@@ -58,16 +64,29 @@ namespace optiCombat.Services
                 return false;
 
             if (await _ping(ct).ConfigureAwait(false))
+            {
+                ClearRetryBackoff();
                 return true;
+            }
 
+            Process started;
             await StartGate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
                 if (await _ping(ct).ConfigureAwait(false))
+                {
+                    ClearRetryBackoff();
                     return true;
+                }
 
                 lock (Gate)
                 {
+                    if (DateTime.UtcNow < _retryAfterUtc)
+                    {
+                        AppLogger.Debug("ClamdHost", $"clamd en échec récent, relance différée jusqu'à {_retryAfterUtc.ToLocalTime():HH:mm:ss}");
+                        return false;
+                    }
+
                     try
                     {
                         StopProcessLocked();
@@ -77,19 +96,24 @@ namespace optiCombat.Services
                         var psi = new ProcessStartInfo
                         {
                             FileName = _clamdExe,
-                            Arguments = $"--config-file={ClamdConfSupport.GetConfPath()}",
                             UseShellExecute = false,
                             CreateNoWindow = true,
                             WorkingDirectory = Path.GetDirectoryName(_clamdExe) ?? Environment.CurrentDirectory,
                         };
+                        // ArgumentList : un chemin de profil contenant des espaces reste un seul argument.
+                        psi.ArgumentList.Add($"--config-file={ClamdConfSupport.GetConfPath()}");
 
                         _process = Process.Start(psi);
                         if (_process == null)
+                        {
+                            RecordStartFailureLocked("Démarrage clamd");
                             return false;
+                        }
+                        started = _process;
                     }
                     catch (Exception ex)
                     {
-                        AppLogger.Warn("ClamdHost", "Démarrage clamd", ex);
+                        RecordStartFailureLocked("Démarrage clamd", ex);
                         return false;
                     }
                 }
@@ -105,13 +129,47 @@ namespace optiCombat.Services
                 await Task.Delay(400, ct).ConfigureAwait(false);
                 if (await _ping(ct).ConfigureAwait(false))
                 {
+                    ClearRetryBackoff();
                     AppLogger.Info("ClamdHost", "clamd opérationnel (TCP 3310)");
                     return true;
                 }
+
+                lock (Gate)
+                {
+                    // Arrêté ou remplacé par un autre appel pendant l'attente.
+                    if (!ReferenceEquals(_process, started))
+                        return false;
+
+                    if (started.HasExited)
+                    {
+                        RecordStartFailureLocked($"clamd s'est arrêté avant de répondre à PING (code {started.ExitCode})");
+                        StopProcessLocked();
+                        return false;
+                    }
+                }
             }
 
-            AppLogger.Warn("ClamdHost", "clamd n'a pas répondu à PING à temps");
+            if (ct.IsCancellationRequested)
+                return false;
+
+            lock (Gate)
+            {
+                if (ReferenceEquals(_process, started))
+                    RecordStartFailureLocked("clamd n'a pas répondu à PING à temps");
+            }
             return false;
+        }
+
+        private void RecordStartFailureLocked(string reason, Exception? ex = null)
+        {
+            _retryAfterUtc = DateTime.UtcNow + _retryBackoff;
+            AppLogger.Warn("ClamdHost", $"{reason} ; nouvelle tentative dans {_retryBackoff.TotalSeconds:0.#} s", ex);
+        }
+
+        private void ClearRetryBackoff()
+        {
+            lock (Gate)
+                _retryAfterUtc = DateTime.MinValue;
         }
 
         private static async Task<bool> DefaultPingAsync(CancellationToken ct)
@@ -130,7 +188,10 @@ namespace optiCombat.Services
         public void Stop()
         {
             lock (Gate)
+            {
                 StopProcessLocked();
+                _retryAfterUtc = DateTime.MinValue;
+            }
         }
 
         private void StopProcessLocked()
