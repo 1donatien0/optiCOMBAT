@@ -77,11 +77,12 @@ namespace optiCombat.Services
                         var psi = new ProcessStartInfo
                         {
                             FileName = _clamdExe,
-                            Arguments = $"--config-file={ClamdConfSupport.GetConfPath()}",
                             UseShellExecute = false,
                             CreateNoWindow = true,
                             WorkingDirectory = Path.GetDirectoryName(_clamdExe) ?? Environment.CurrentDirectory,
                         };
+                        // ArgumentList : un chemin de profil contenant des espaces reste un seul argument.
+                        psi.ArgumentList.Add($"--config-file={ClamdConfSupport.GetConfPath()}");
 
                         _process = Process.Start(psi);
                         if (_process == null)
