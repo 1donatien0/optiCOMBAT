@@ -1,3 +1,5 @@
+using System.Security.AccessControl;
+using System.Security.Principal;
 using optiCombat.Localization;
 using optiCombat.Services;
 using optiCombat.Tests.TestSupport;
@@ -97,6 +99,36 @@ public sealed class SystemCleanIsolatedTests : IDisposable
         Dns = true,
         History = true,
     };
+
+    [Fact]
+    public void Analyze_keeps_readable_bytes_when_a_subdirectory_cannot_be_listed()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var open = Put(11, _roots.UserTemp, "a_open", "one.bin");
+        var blockedDir = Path.Combine(_roots.UserTemp, "b_blocked");
+        var hidden = Put(22, blockedDir, "secret.bin");
+        var later = Put(33, _roots.UserTemp, "c_later", "two.bin");
+
+        var deny = DenyDirectoryListing(blockedDir);
+        try
+        {
+            var analysis = SystemCleanService.Analyze(new CleanSelection { TempUser = true });
+            Assert.Equal(11 + 33, analysis.TempUserBytes);
+
+            var result = SystemCleanService.Execute(new CleanSelection { TempUser = true });
+            Assert.Equal(11 + 33, result.BytesFreed);
+            Assert.False(File.Exists(open));
+            Assert.False(File.Exists(later));
+        }
+        finally
+        {
+            RestoreDirectoryListing(blockedDir, deny);
+        }
+
+        Assert.True(File.Exists(hidden));
+    }
 
     [Fact]
     public void Analyze_measures_each_target_in_the_fake_tree()
@@ -262,5 +294,30 @@ public sealed class SystemCleanIsolatedTests : IDisposable
 
         Assert.False(vm.CanClean);
         Assert.Contains(LocalizationService.GetString("Clean_LogHint"), vm.LogText, StringComparison.Ordinal);
+    }
+
+    private static FileSystemAccessRule DenyDirectoryListing(string path)
+    {
+        var info = new DirectoryInfo(path);
+        var security = info.GetAccessControl();
+        var deny = new FileSystemAccessRule(
+            WindowsIdentity.GetCurrent().User!,
+            FileSystemRights.ListDirectory | FileSystemRights.ReadData,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None,
+            AccessControlType.Deny);
+        security.AddAccessRule(deny);
+        info.SetAccessControl(security);
+        return deny;
+    }
+
+    private static void RestoreDirectoryListing(string path, FileSystemAccessRule deny)
+    {
+        if (!Directory.Exists(path))
+            return;
+        var info = new DirectoryInfo(path);
+        var security = info.GetAccessControl();
+        security.RemoveAccessRule(deny);
+        info.SetAccessControl(security);
     }
 }
