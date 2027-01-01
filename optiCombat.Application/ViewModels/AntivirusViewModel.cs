@@ -611,7 +611,9 @@ public sealed class AntivirusViewModel : INotifyPropertyChanged
             RefreshLastScan();
             RefreshProtectionBadge();
 
-            if (_container.UserPreferencesAccessor.Current.ActionNotificationsEnabled)
+            // Pas de toast « aucune menace » pour une analyse incomplète.
+            if (_container.UserPreferencesAccessor.Current.ActionNotificationsEnabled
+                && (result.Status != ScanStatus.Error || result.Threats.Count > 0))
                 _container.Notifications.ShowScanCompleted(result.Threats.Count, result.FilesScanned);
         }
         catch (OperationCanceledException)

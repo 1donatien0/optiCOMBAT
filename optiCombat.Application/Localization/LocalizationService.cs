@@ -253,6 +253,9 @@ namespace optiCombat.Localization
                 ScanStatus.Completed =>
                     Format("ScanSummary_Threats", threatsFound, filesScanned),
                 ScanStatus.Cancelled => Format("ScanSummary_Cancelled", filesScanned),
+                ScanStatus.Error when threatsFound > 0 =>
+                    Format("ScanSummary_Threats", threatsFound, filesScanned) + " — "
+                    + Format("ScanSummary_Error", errorMessage ?? GetString("Common_Unknown")),
                 ScanStatus.Error => Format("ScanSummary_Error", errorMessage ?? GetString("Common_Unknown")),
                 _ => GetString("ScanSummary_Unknown"),
             };

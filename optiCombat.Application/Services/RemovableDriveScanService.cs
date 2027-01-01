@@ -282,7 +282,8 @@ namespace optiCombat.Services
                     AppLogger.Error("RemovableDriveScan", $"Échec scan {root}", ex);
                 }
 
-                if (scanSucceeded && result != null)
+                // Statut Error : YARA n'a pas abouti, mais les menaces ClamAV doivent être traitées.
+                if (result != null && (scanSucceeded || result.Status == ScanStatus.Error))
                 {
                     _logger.SaveScanResult(result);
                     _prefs.Current.IncrementScanCount(ScanType.RemovableDrive);
@@ -312,7 +313,8 @@ namespace optiCombat.Services
                             ThreatDetected?.Invoke(this, threat);
                     }
 
-                    if (_prefs.Current.ActionNotificationsEnabled)
+                    // Pas de toast « aucune menace » pour une analyse incomplète.
+                    if (_prefs.Current.ActionNotificationsEnabled && (scanSucceeded || result.Threats.Count > 0))
                         _notifications.ShowRemovableDriveScanCompleted(
                             driveLabel, result.Threats.Count, result.FilesScanned);
                 }
@@ -364,7 +366,8 @@ namespace optiCombat.Services
                     ct,
                     scanEnginesSequentially: true).ConfigureAwait(false);
 
-                if (result.Status is ScanStatus.Error or ScanStatus.Cancelled)
+                // Pas de repli sur Error : ClamAV a couvert la liste, et YARA échouerait aussi en récursif.
+                if (result.Status == ScanStatus.Cancelled)
                 {
                     AppLogger.Warn("RemovableDriveScan",
                         $"Scan liste {root} interrompu ({result.Status}) — repli scan récursif.");

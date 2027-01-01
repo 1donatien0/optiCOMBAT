@@ -21,8 +21,8 @@ public sealed class ProtectionPipeDispatchTests : IDisposable
         try { Directory.Delete(_dir, recursive: true); } catch { /* best effort */ }
     }
 
-    private ProtectionPipeServer Server(IpcScanRateLimiter? limiter = null) =>
-        new(new ScanOrchestrator(_clam, new NoopYaraBackend(),
+    private ProtectionPipeServer Server(IpcScanRateLimiter? limiter = null, IYaraOrchestratorBackend? yara = null) =>
+        new(new ScanOrchestrator(_clam, yara ?? new NoopYaraBackend(),
                 new FixedPreferencesAccessor(new optiCombat.Services.UserPreferences()),
                 new FixedExclusionsAccessor(new ExclusionSettings()), optiCombat: null),
             pipeName: "unused_" + Guid.NewGuid().ToString("N"),
@@ -42,6 +42,20 @@ public sealed class ProtectionPipeDispatchTests : IDisposable
         Assert.True(r.Ok);
         Assert.StartsWith("clam=", r.Message, StringComparison.Ordinal);
         Assert.Contains("yara=False", r.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ScanPath_does_not_answer_clean_when_yara_failed()
+    {
+        var file = Path.Combine(_dir, "a.bin");
+        File.WriteAllText(file, "x");
+        var yara = new ScriptedYaraBackend { ThrowOnScan = new YaraScanException("code 1", Array.Empty<YaraMatch>()) };
+
+        var r = Server(yara: yara).Dispatch(
+            new ProtectionPipeRequest { Operation = ProtectionPipeOperations.ScanPath, Path = file });
+
+        Assert.False(r.Ok);
+        Assert.Contains("code 1", r.Message, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -260,12 +260,13 @@ namespace optiCombat.Services
         /// Scanne un fichier. Retourne la liste des règles qui ont matché.
         /// Utilise les règles compilées si disponibles, sinon les .yar un par un.
         /// </summary>
+        /// <exception cref="YaraScanException">yara n'a pas pu appliquer les règles.</exception>
         public async Task<List<YaraMatch>> ScanFileAsync(
             string filePath, CancellationToken ct = default)
         {
-            var matches = new List<YaraMatch>();
-            if (!IsAvailable || !File.Exists(filePath)) return matches;
-            if (_exclusions.Current.IsFileExcluded(filePath)) return matches;
+            var outcome = new YaraRunOutcome();
+            if (!IsAvailable || !File.Exists(filePath)) return outcome.Matches;
+            if (_exclusions.Current.IsFileExcluded(filePath)) return outcome.Matches;
 
             // Tenter compilation si pas encore fait
             if (!HasCompiled)
@@ -275,10 +276,10 @@ namespace optiCombat.Services
             {
                 // Scan avec règles compilées : yara64.exe --compiled-rules rules.yarc fichier
                 // ArgumentList → guillemets/échappement sûr, pas de concaténation de chaîne.
-                var results = await RunYaraScanAsync(
+                await RunYaraScanAsync(
+                    outcome,
                     new[] { "--compiled-rules", _compiledRulesPath, filePath },
                     filePath, ct);
-                matches.AddRange(results);
             }
             else
             {
@@ -286,26 +287,26 @@ namespace optiCombat.Services
                 foreach (var ruleFile in Directory.GetFiles(_rulesDirectory, "*.yar"))
                 {
                     if (ct.IsCancellationRequested) break;
-                    var results = await RunYaraScanAsync(
-                        new[] { ruleFile, filePath }, filePath, ct);
-                    matches.AddRange(results);
+                    await RunYaraScanAsync(
+                        outcome, new[] { ruleFile, filePath }, filePath, ct);
                 }
             }
 
-            return matches;
+            return outcome.GetMatchesOrThrow();
         }
 
         /// <summary>
         /// Scanne une liste de fichiers en lots (un processus yara par lot).
         /// Évite le scan récursif complet du volume pour le mode USB rapide.
         /// </summary>
+        /// <exception cref="YaraScanException">yara n'a pas pu appliquer les règles sur au moins un lot.</exception>
         public async Task<List<YaraMatch>> ScanFilesAsync(
             IReadOnlyList<string> files,
             IProgress<string>? progress = null,
             CancellationToken ct = default)
         {
-            var matches = new List<YaraMatch>();
-            if (!IsAvailable || files.Count == 0) return matches;
+            var outcome = new YaraRunOutcome();
+            if (!IsAvailable || files.Count == 0) return outcome.Matches;
 
             if (!HasCompiled)
                 await CompileRulesAsync(ct);
@@ -337,7 +338,7 @@ namespace optiCombat.Services
                     if (HasCompiled)
                     {
                         var args = new[] { "-N", "--compiled-rules", "--scan-list", _compiledRulesPath, listFile };
-                        matches.AddRange(await RunYaraScanRecursiveAsync(args, ct, progress).ConfigureAwait(false));
+                        await RunYaraScanRecursiveAsync(outcome, args, ct, progress).ConfigureAwait(false);
                     }
                     else
                     {
@@ -345,7 +346,7 @@ namespace optiCombat.Services
                         {
                             if (ct.IsCancellationRequested) break;
                             var args = new[] { "-N", "--scan-list", ruleFile, listFile };
-                            matches.AddRange(await RunYaraScanRecursiveAsync(args, ct, progress).ConfigureAwait(false));
+                            await RunYaraScanRecursiveAsync(outcome, args, ct, progress).ConfigureAwait(false);
                         }
                     }
                 }
@@ -356,7 +357,7 @@ namespace optiCombat.Services
                 }
             }
 
-            return matches;
+            return outcome.GetMatchesOrThrow();
         }
 
         /// <summary>Retourne true si au moins une règle YARA matche le fichier.</summary>
@@ -375,14 +376,15 @@ namespace optiCombat.Services
         /// La sortie de yara conserve le format "RuleName Path" pour chaque match,
         /// avec un chemin absolu permettant de reconstruire le ThreatInfo correctement.
         /// </summary>
+        /// <exception cref="YaraScanException">yara n'a pas pu appliquer les règles.</exception>
         public async Task<List<YaraMatch>> ScanFolderAsync(
             string folderPath,
             IProgress<string>? progress = null,
             CancellationToken ct = default)
         {
-            var matches = new List<YaraMatch>();
-            if (!IsAvailable || !Directory.Exists(folderPath)) return matches;
-            if (AppInstallPaths.IsUnderInstallRoot(folderPath)) return matches;
+            var outcome = new YaraRunOutcome();
+            if (!IsAvailable || !Directory.Exists(folderPath)) return outcome.Matches;
+            if (AppInstallPaths.IsUnderInstallRoot(folderPath)) return outcome.Matches;
 
             // Compilation au besoin (idem ScanFileAsync).
             if (!HasCompiled)
@@ -404,16 +406,17 @@ namespace optiCombat.Services
                 {
                     if (ct.IsCancellationRequested) break;
                     progress?.Report(LocalizationService.Format("Scan_Yara_Rule", Path.GetFileNameWithoutExtension(ruleFile)));
-                    var sub = await RunYaraScanAsync(
+                    await RunYaraScanAsync(
+                        outcome,
                         new[] { "-N", "--recursive", ruleFile, folderPath },
                         folderPath, ct);
-                    matches.AddRange(sub);
                 }
-                return matches;
+                return outcome.GetMatchesOrThrow();
             }
 
             progress?.Report(LocalizationService.Format("Scan_Yara_Recursive", Path.GetFileName(folderPath)));
-            return await RunYaraScanRecursiveAsync(args, ct, progress);
+            await RunYaraScanRecursiveAsync(outcome, args, ct, progress);
+            return outcome.GetMatchesOrThrow();
         }
 
         /// <summary>
@@ -421,12 +424,12 @@ namespace optiCombat.Services
         /// est au format "RuleName /chemin/absolu/fichier" — chaque ligne est un
         /// match indépendant, avec un fichier potentiellement différent.
         /// </summary>
-        private async Task<List<YaraMatch>> RunYaraScanRecursiveAsync(
+        private async Task RunYaraScanRecursiveAsync(
+            YaraRunOutcome outcome,
             IEnumerable<string> args,
             CancellationToken ct,
             IProgress<string>? progress = null)
         {
-            var matches = new List<YaraMatch>();
             var stdoutLines = 0;
 
             var psi = new ProcessStartInfo
@@ -505,24 +508,28 @@ namespace optiCombat.Services
 
                     if (!string.IsNullOrEmpty(ruleName) && !string.IsNullOrEmpty(matchedPath)
                         && !_exclusions.Current.IsFileExcluded(matchedPath))
-                        matches.Add(new YaraMatch { RuleName = ruleName, FilePath = matchedPath });
+                        outcome.Matches.Add(new YaraMatch { RuleName = ruleName, FilePath = matchedPath });
                 }
+
+                if (!ct.IsCancellationRequested)
+                    outcome.Fail(DescribeFailure(process.ExitCode, stderrContent));
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // Arrêt demandé : l'appelant lit l'état du jeton, ce n'est pas un échec de YARA.
             }
             catch (Exception ex)
             {
                 AppLogger.Error("YARA", "Scan récursif", ex);
+                outcome.Fail(ex.Message);
             }
-
-            return matches;
         }
 
         // ── Helpers ──────────────────────────────────────────────────────────────
 
-        private async Task<List<YaraMatch>> RunYaraScanAsync(
-            IEnumerable<string> args, string filePath, CancellationToken ct)
+        private async Task RunYaraScanAsync(
+            YaraRunOutcome outcome, IEnumerable<string> args, string filePath, CancellationToken ct)
         {
-            var matches = new List<YaraMatch>();
-
             // ArgumentList + using Process : libération du processus garantie.
             var psi = new ProcessStartInfo
             {
@@ -597,16 +604,52 @@ namespace optiCombat.Services
                     {
                         var ruleName = line[..spaceIdx].Trim();
                         if (!string.IsNullOrEmpty(ruleName))
-                            matches.Add(new YaraMatch { RuleName = ruleName, FilePath = filePath });
+                            outcome.Matches.Add(new YaraMatch { RuleName = ruleName, FilePath = filePath });
                     }
                 }
+
+                if (!ct.IsCancellationRequested)
+                    outcome.Fail(DescribeFailure(process.ExitCode, stderrContent));
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // Arrêt demandé : l'appelant lit l'état du jeton, ce n'est pas un échec de YARA.
             }
             catch (Exception ex)
             {
                 AppLogger.Error("YARA", "Scan", ex);
+                outcome.Fail(ex.Message);
             }
+        }
 
-            return matches;
+        /// <summary>
+        /// Motif d'échec d'un processus yara, ou <c>null</c> si les règles ont bien été appliquées.
+        /// En mode dossier ou liste, yara sort avec 0 même si un fichier verrouillé n'a pas pu être lu
+        /// (« error scanning … ») : ces lignes et les avertissements restent dans le journal seulement.
+        /// </summary>
+        internal static string? DescribeFailure(int exitCode, string stderr)
+        {
+            var lines = stderr.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var errors = lines.Where(l => !l.Contains("warning:", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (exitCode != 0)
+                return errors.Count > 0 ? $"{errors[0]} (code {exitCode})" : $"code {exitCode}";
+
+            return errors.FirstOrDefault(l =>
+                !l.StartsWith("error scanning ", StringComparison.Ordinal)
+                && !l.StartsWith("skipping ", StringComparison.Ordinal));
+        }
+
+        /// <summary>Cumul des passes yara d'un même scan : un échec n'efface pas les matchs déjà lus.</summary>
+        private sealed class YaraRunOutcome
+        {
+            private string? _error;
+
+            public List<YaraMatch> Matches { get; } = new();
+
+            public void Fail(string? error) => _error ??= error;
+
+            public List<YaraMatch> GetMatchesOrThrow() =>
+                _error == null ? Matches : throw new YaraScanException(_error, Matches);
         }
 
         // ── Invalidation du cache compilé ─────────────────────────────────────────
@@ -642,6 +685,16 @@ namespace optiCombat.Services
                 AppLogger.Warn("YaraEngine", "InvalidateCompiledRules (stamp)", ex);
             }
         }
+    }
+
+    /// <summary>yara s'est arrêté sur une erreur : une liste de matchs vide ne veut pas dire « fichier sain ».</summary>
+    public sealed class YaraScanException : Exception
+    {
+        public YaraScanException(string message, IReadOnlyList<YaraMatch> partialMatches) : base(message)
+            => PartialMatches = partialMatches;
+
+        /// <summary>Matchs lus avant ou malgré l'échec (autres lots, autres fichiers de règles).</summary>
+        public IReadOnlyList<YaraMatch> PartialMatches { get; }
     }
 
     /// <summary>Un match YARA (règle + fichier).</summary>

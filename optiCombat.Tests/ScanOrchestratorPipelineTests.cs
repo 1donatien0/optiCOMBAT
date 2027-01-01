@@ -51,13 +51,15 @@ public sealed class ScanOrchestratorPipelineTests : IDisposable
     }
 
     [Fact]
-    public async Task ScanFile_survives_yara_failure()
+    public async Task ScanFile_reports_yara_failure_as_error()
     {
         _yara.ThrowOnScan = new InvalidOperationException("yara KO");
 
         var result = await Create().ScanFileAsync(File("b.exe"));
 
-        Assert.Equal(ScanStatus.Completed, result.Status);
+        Assert.Equal(ScanStatus.Error, result.Status);
+        Assert.Contains("yara KO", result.ErrorMessage);
+        Assert.False(result.IsClean);
         Assert.Empty(result.Threats);
     }
 
@@ -90,14 +92,39 @@ public sealed class ScanOrchestratorPipelineTests : IDisposable
     }
 
     [Fact]
-    public async Task ScanFolder_reports_yara_failure_as_completed()
+    public async Task ScanFolder_reports_yara_failure_and_keeps_every_known_threat()
     {
-        File("x.bin");
-        _yara.ThrowOnScan = new IOException("disque");
+        var clamHit = File("x.bin");
+        var yaraHit = File("y.bin");
+        _clam.ThreatsByPath[clamHit] = "Win.Clam";
+        _yara.ThrowOnScan = new YaraScanException(
+            "code 1", new[] { new YaraMatch { FilePath = yaraHit, RuleName = "Partial_Rule" } });
 
         var result = await Create().ScanFolderAsync(_dir);
 
-        Assert.Equal(ScanStatus.Completed, result.Status);
+        Assert.Equal(ScanStatus.Error, result.Status);
+        Assert.Contains("code 1", result.ErrorMessage);
+        Assert.Equal(new[] { clamHit, yaraHit }, result.Threats.Select(x => x.FilePath).OrderBy(p => p));
+        Assert.Contains("2", result.SummaryDisplay);
+        Assert.Contains("code 1", result.SummaryDisplay);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cancellation_wins_over_a_yara_failure(bool folder)
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        _yara.ThrowOnScan = new YaraScanException("code -1", Array.Empty<YaraMatch>());
+        var target = File("stop.bin");
+
+        var result = folder
+            ? await Create().ScanFolderAsync(_dir, ct: cts.Token)
+            : await Create().ScanFileAsync(target, ct: cts.Token);
+
+        Assert.Equal(ScanStatus.Cancelled, result.Status);
+        Assert.Null(result.ErrorMessage);
     }
 
     [Fact]
@@ -149,13 +176,13 @@ public sealed class ScanOrchestratorPipelineTests : IDisposable
     }
 
     [Fact]
-    public async Task ScanFileList_reports_yara_failure_as_completed()
+    public async Task ScanFileList_reports_yara_failure_as_error()
     {
         _yara.ThrowOnScan = new InvalidOperationException("lot KO");
 
         var result = await Create().ScanFileListAsync(new[] { File("f.exe") }, _dir);
 
-        Assert.Equal(ScanStatus.Completed, result.Status);
+        Assert.Equal(ScanStatus.Error, result.Status);
     }
 
     [Fact]

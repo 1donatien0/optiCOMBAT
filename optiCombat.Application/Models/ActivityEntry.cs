@@ -139,7 +139,7 @@ namespace optiCombat.Models
         {
             string result = session.ThreatsFound > 0
                 ? LocalizationService.Format("Hist_InfoThreats", session.ThreatsFound)
-                : LocalizationService.GetString("Hist_InfoClean");
+                : LocalizationService.GetString(session.IsError ? "Badge_Error" : "Hist_InfoClean");
 
             var pending = session.Threats.Count > 0;
 
