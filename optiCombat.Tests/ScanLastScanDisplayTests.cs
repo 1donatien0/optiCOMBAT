@@ -36,6 +36,16 @@ public sealed class ScanLastScanDisplayTests
     }
 
     [Fact]
+    public void Failed_session_is_never_displayed_as_clean()
+    {
+        var session = ScanSession.FromResult(new ScanResult { Status = ScanStatus.Error, ErrorMessage = "YARA KO" });
+
+        Assert.DoesNotContain("aucune menace", ScanLastScanDisplay.FormatDetailed(session));
+        Assert.Equal("Erreur", session.ThreatsBadge);
+        Assert.Equal("Erreur", ActivityEntry.FromScan(session).ResultSummary);
+    }
+
+    [Fact]
     public void FormatDetailed_threats_session_shows_count()
     {
         var session = new ScanSession

@@ -18,7 +18,7 @@ namespace optiCombat.Services
                 : session.TypeDisplay;
             var when = session.StartedAt.ToString("g", CultureInfo.CurrentCulture);
             var result = session.ThreatsFound == 0
-                ? LocalizationService.GetString("Overview_LastScanClean")
+                ? LocalizationService.GetString(session.IsError ? "Badge_Error" : "Overview_LastScanClean")
                 : LocalizationService.Format("Overview_LastScanThreats", session.ThreatsFound);
 
             return LocalizationService.Format("Overview_LastScanLine", type, when, result);

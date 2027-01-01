@@ -10,12 +10,14 @@ namespace optiCombat.Tests;
 [Collection("OpticombatPrefs")]
 public sealed class RemovableDriveFlowTests : IDisposable
 {
-    private readonly IsolatedServices _iso = new();
+    private readonly ScriptedYaraBackend _yara = new() { IsAvailable = false };
+    private readonly IsolatedServices _iso;
     private readonly RemovableDriveScanService _usb;
     private readonly string _drive;
 
     public RemovableDriveFlowTests()
     {
+        _iso = new IsolatedServices(yara: _yara);
         _usb = _iso.Container.RemovableDriveScan;
         _usb.MountSettleDelayMilliseconds = 0;
         _usb.DriveSizeProbe = _ => 8L * 1024 * 1024 * 1024;
@@ -101,6 +103,28 @@ public sealed class RemovableDriveFlowTests : IDisposable
         await _usb.ScanRootIfEligibleAsync(_drive);
 
         Assert.Equal(RemovableDriveScanPhase.Failed, events[^1].Phase);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Yara_failure_fails_the_scan_but_clamav_threats_are_still_quarantined(bool detailed)
+    {
+        var bad = Put("autorun.exe");
+        _iso.Clam.ThreatsByFileName["autorun.exe"] = "Win.Worm.Usb";
+        _iso.Exclusions.AutoQuarantineEnabled = true;
+        _iso.Prefs.RemovableDriveScanDetailed = detailed;
+        _yara.IsAvailable = true;
+        _yara.ThrowOnScan = new YaraScanException("code 1", Array.Empty<YaraMatch>());
+        var events = Track();
+
+        await _usb.ScanRootIfEligibleAsync(_drive);
+
+        Assert.Equal(RemovableDriveScanPhase.Failed, events[^1].Phase);
+        Assert.Equal(1, events[^1].ThreatsFound);
+        Assert.False(File.Exists(bad));
+        Assert.Equal(1, _iso.Container.Quarantine.Count);
+        Assert.Equal(1, _yara.Calls); // pas de second passage récursif
     }
 
     [Fact]

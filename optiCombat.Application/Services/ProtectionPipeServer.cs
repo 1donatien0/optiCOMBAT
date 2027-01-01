@@ -338,7 +338,11 @@ public sealed class ProtectionPipeServer : IDisposable
         var result = _orchestrator.ScanFileAsync(path, ct: ct).GetAwaiter().GetResult();
         ct.ThrowIfCancellationRequested();
         if (result.Threats.Count == 0)
-            return ProtectionPipeResponse.SuccessClean();
+        {
+            return result.Status == Models.ScanStatus.Error
+                ? ProtectionPipeResponse.Error(result.ErrorMessage ?? "Analyse incomplète")
+                : ProtectionPipeResponse.SuccessClean();
+        }
 
         var threat = result.Threats[0];
         return ProtectionPipeResponse.Threat(threat.VirusName, threat.DetectedBy);

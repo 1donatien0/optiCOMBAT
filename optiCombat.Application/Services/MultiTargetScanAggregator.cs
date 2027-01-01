@@ -32,6 +32,7 @@ namespace optiCombat.Services
             int denom = targets.Count;
             int idx = 0;
             int filesBaseline = 0;
+            ScanResult? failed = null;
 
             foreach (var target in targets)
             {
@@ -58,6 +59,8 @@ namespace optiCombat.Services
                 merged.FilesScanned = filesBaseline;
                 merged.FilesSkipped += sub.FilesSkipped;
                 merged.TotalBytesScanned += sub.TotalBytesScanned;
+                if (sub.Status == ScanStatus.Error)
+                    failed ??= sub;
                 foreach (var t in sub.Threats)
                     ScanThreatMerger.AddOrMergeThreat(merged.Threats, t);
 
@@ -75,7 +78,20 @@ namespace optiCombat.Services
             }
 
             merged.FinishedAt = DateTime.Now;
-            merged.Status = ct.IsCancellationRequested ? ScanStatus.Cancelled : ScanStatus.Completed;
+            if (ct.IsCancellationRequested)
+            {
+                merged.Status = ScanStatus.Cancelled;
+            }
+            else if (failed != null)
+            {
+                // Une zone en échec suffit : le total ne doit pas passer pour une analyse complète.
+                merged.Status = ScanStatus.Error;
+                merged.ErrorMessage = failed.ErrorMessage;
+            }
+            else
+            {
+                merged.Status = ScanStatus.Completed;
+            }
             return merged;
         }
 

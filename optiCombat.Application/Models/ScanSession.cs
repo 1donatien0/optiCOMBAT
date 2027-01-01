@@ -70,11 +70,15 @@ namespace optiCombat.Models
                 ? ScanDisplayFormatter.FormatDuration(FinishedAt.Value - StartedAt)
                 : "—";
 
+        /// <summary><c>true</c> si l'analyse ne s'est pas terminée (un moteur en échec).</summary>
+        [JsonIgnore]
+        public bool IsError => StatusDisplay == nameof(ScanStatus.Error);
+
         /// <summary>Badge d'état localisé selon la culture UI active.</summary>
         [JsonIgnore]
         public string ThreatsBadge =>
             ThreatsFound == 0
-                ? LocalizationService.GetString("Badge_Clean")
+                ? LocalizationService.GetString(IsError ? "Badge_Error" : "Badge_Clean")
                 : LocalizationService.Format("Badge_Threats", ThreatsFound,
                     ThreatsFound > 1 ? "s" : "");
 

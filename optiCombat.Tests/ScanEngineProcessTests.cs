@@ -314,6 +314,105 @@ public sealed class YaraEngineProcessTests : IDisposable
         Assert.Empty(await Create().ScanFilesAsync(Array.Empty<string>()));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task File_list_scan_passes_a_single_target_to_yara(bool compiled)
+    {
+        // yara lit tout argument placé avant la cible comme un fichier de règles.
+        if (compiled)
+            CompileSucceeds();
+        else
+            File.Delete(_yarac);
+        var files = new[] { Sample("é t é.bin"), Sample("b.bin") };
+        var listCopy = Path.Combine(_root, "list.copy");
+        FakeTools.Script(_yara, "N", stdout: $"R {files[0]}\n", copyLastArgTo: listCopy);
+
+        var matches = await Create().ScanFilesAsync(files);
+
+        Assert.All(matches, m => Assert.Equal(files[0], m.FilePath));
+        var calls = FakeTools.Calls(_yara);
+        Assert.Equal(compiled ? 1 : 2, calls.Count);
+        Assert.All(calls, call =>
+        {
+            Assert.Contains("--scan-list", call);
+            Assert.DoesNotContain(files[0], call);
+            Assert.Equal(compiled ? ".yarc" : ".yar", Path.GetExtension(call[^2]));
+            Assert.False(File.Exists(call[^1])); // liste temporaire supprimée
+        });
+
+        // yara64.exe lit la liste en UTF-16 sans BOM.
+        var encoding = OperatingSystem.IsWindows()
+            ? new System.Text.UnicodeEncoding(false, false)
+            : (System.Text.Encoding)new System.Text.UTF8Encoding(false);
+        var expected = encoding.GetBytes(string.Concat(files.Select(f => f + Environment.NewLine)));
+        Assert.Equal(expected, File.ReadAllBytes(listCopy));
+    }
+
+    [Theory]
+    [InlineData(1, "could not open file")]
+    [InlineData(1, "")]
+    [InlineData(0, "error: 31")]
+    public async Task Yara_failure_is_not_a_scan_without_match(int exit, string stderr)
+    {
+        CompileSucceeds();
+        var file = Sample("s.bin");
+        FakeTools.Script(_yara, exit: exit, stderr: stderr);
+        var engine = Create();
+
+        await Assert.ThrowsAsync<YaraScanException>(() => engine.ScanFileAsync(file));
+        await Assert.ThrowsAsync<YaraScanException>(() => engine.ScanFilesAsync(new[] { file }));
+        var ex = await Assert.ThrowsAsync<YaraScanException>(() => engine.ScanFolderAsync(_samples));
+        Assert.Contains(stderr, ex.Message, StringComparison.Ordinal);
+
+        // Même processus factice, vu depuis l'orchestrateur.
+        var orchestrator = new ScanOrchestrator(
+            new ScriptedClamBackend(), engine,
+            new FixedPreferencesAccessor(new UserPreferences()), _exclusions, optiCombat: null);
+        var result = await orchestrator.ScanFolderAsync(_samples);
+        Assert.Equal(ScanStatus.Error, result.Status);
+        Assert.False(result.IsClean);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("warning: rule \"R\" may slow down scanning")]
+    [InlineData("error scanning C:\\pagefile.sys: could not open file")] // code 0 : les autres fichiers sont lus
+    public async Task Successful_run_without_match_completes(string stderr)
+    {
+        CompileSucceeds();
+        Sample("s.bin");
+        FakeTools.Script(_yara, stderr: stderr);
+
+        Assert.Empty(await Create().ScanFolderAsync(_samples));
+    }
+
+    [Fact]
+    public async Task One_failing_rule_file_keeps_the_matches_of_the_others()
+    {
+        File.Delete(_yarac);
+        var file = Sample("s.bin");
+        FakeTools.Script(_yara, "1", exit: 1, stderr: "a.yar(1): error: syntax error");
+        FakeTools.Script(_yara, "2", stdout: $"R {file}\n");
+
+        var ex = await Assert.ThrowsAsync<YaraScanException>(() => Create().ScanFileAsync(file));
+
+        Assert.Contains("syntax error", ex.Message);
+        Assert.Equal("R", Assert.Single(ex.PartialMatches).RuleName);
+    }
+
+    [Fact]
+    public async Task Unstartable_yara_is_a_failure()
+    {
+        CompileSucceeds();
+        var file = Sample("s.bin");
+        var engine = Create();
+        File.Delete(_yara);
+
+        await Assert.ThrowsAsync<YaraScanException>(() => engine.ScanFileAsync(file));
+        await Assert.ThrowsAsync<YaraScanException>(() => engine.ScanFolderAsync(_samples));
+    }
+
     [Fact]
     public async Task Cancellation_kills_yara()
     {

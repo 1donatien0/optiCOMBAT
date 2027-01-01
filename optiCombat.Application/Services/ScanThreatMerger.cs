@@ -33,6 +33,13 @@ namespace optiCombat.Services
                     : ScanStatus.Completed
             };
 
+            // YARA en échec : les menaces ClamAV restent affichées, mais l'analyse n'est pas complète.
+            if (merged.Status == ScanStatus.Completed && yaraResult.Status == ScanStatus.Error)
+            {
+                merged.Status = ScanStatus.Error;
+                merged.ErrorMessage = yaraResult.ErrorMessage;
+            }
+
             var excl = (exclusions ?? new DefaultExclusionSettingsAccessor()).Current;
             var clamByPath = AggregateThreatsByPath(
                 clamResult.Threats.Where(t => !excl.IsFileExcluded(t.FilePath)));

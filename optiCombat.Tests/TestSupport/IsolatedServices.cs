@@ -14,7 +14,7 @@ namespace optiCombat.Tests.TestSupport;
 /// </summary>
 internal sealed class IsolatedServices : IDisposable
 {
-    public IsolatedServices(ScriptedClamBackend? clam = null, FakeHttpHandler? http = null)
+    public IsolatedServices(ScriptedClamBackend? clam = null, FakeHttpHandler? http = null, ScriptedYaraBackend? yara = null)
     {
         Root = Path.Combine(Path.GetTempPath(), "opticombat_iso_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Root);
@@ -45,7 +45,7 @@ internal sealed class IsolatedServices : IDisposable
                 new ActivityLogService(sp.GetRequiredService<ScanLogManager>(), Path.Combine(Root, "logs")));
             services.AddSingleton(_ => new QuarantineManager(Path.Combine(Root, "quarantine"), PrefsAccessor));
             services.AddSingleton(_ =>
-                new ScanOrchestrator(Clam, new NoopYaraBackend(), PrefsAccessor, ExclusionsAccessor, optiCombat: null));
+                new ScanOrchestrator(Clam, (IYaraOrchestratorBackend?)yara ?? new NoopYaraBackend(), PrefsAccessor, ExclusionsAccessor, optiCombat: null));
             // Signatures : aucun freshclam.exe ni accès réseau réel.
             services.AddSingleton(_ => new FreshclamUpdater(Path.Combine(Root, "clamav")));
             services.AddSingleton(_ => new YaraForgeUpdater(Path.Combine(Root, "rules"), new HttpClient(Http)));

@@ -294,6 +294,46 @@ namespace optiCombat.Services
 
         // ── YARA helpers ─────────────────────────────────────────────────────────
 
+        /// <summary>Matchs YARA et motif d'échec éventuel ; les matchs lus avant l'échec sont conservés.</summary>
+        private static async Task<(List<YaraMatch> Matches, string? Error)> CollectYaraMatchesAsync(
+            Func<Task<List<YaraMatch>>> scan)
+        {
+            try
+            {
+                return (await scan().ConfigureAwait(false), null);
+            }
+            catch (YaraScanException ex)
+            {
+                return (ex.PartialMatches.ToList(), ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Statut final de la partie YARA. Une annulation prime sur une erreur ; en cas d'erreur, aucun
+        /// fichier n'est compté comme analysé par YARA (le compteur ClamAV reste seul dans la fusion).
+        /// </summary>
+        private static void FinishYaraResult(ScanResult result, int filesScanned, string? yaraError, CancellationToken ct)
+        {
+            result.FinishedAt = DateTime.Now;
+            if (ct.IsCancellationRequested)
+            {
+                result.FilesScanned = filesScanned;
+                result.Status = ScanStatus.Cancelled;
+                return;
+            }
+
+            if (yaraError != null)
+            {
+                result.Status = ScanStatus.Error;
+                result.ErrorMessage = LocalizationService.Format("Scan_Yara_Failed", yaraError);
+                AppLogger.Warn("ScanOrchestrator", $"YARA n'a pas terminé l'analyse : {yaraError}");
+                return;
+            }
+
+            result.FilesScanned = filesScanned;
+            result.Status = ScanStatus.Completed;
+        }
+
         /// <summary>Exécute YARA sur un fichier unique et convertit les matchs en <see cref="ThreatInfo"/>.</summary>
         private async Task<ScanResult> RunYaraOnFileAsync(string filePath, IProgress<ScanProgress>? progress, CancellationToken ct)
         {
@@ -321,7 +361,7 @@ namespace optiCombat.Services
 
             try
             {
-                var allMatches = await _yara.ScanFileAsync(filePath, ct);
+                var (allMatches, yaraError) = await CollectYaraMatchesAsync(() => _yara.ScanFileAsync(filePath, ct));
                 var excl = _exclusions.Current;
                 var matches = allMatches
                     .FindAll(m => !excl.IsFileExcluded(m.FilePath) && !excl.IsRuleExcluded(m.RuleName));
@@ -353,9 +393,7 @@ namespace optiCombat.Services
                     });
                 }
 
-                result.FilesScanned = 1;
-                result.Status = ScanStatus.Completed;
-                result.FinishedAt = DateTime.Now;
+                FinishYaraResult(result, filesScanned: 1, yaraError, ct);
             }
             catch (OperationCanceledException)
             {
@@ -367,8 +405,7 @@ namespace optiCombat.Services
                 // CORRECTION : catch vide silencieux → impossible de diagnostiquer
                 // un crash YARA (binaire manquant, règles corrompues, etc.).
                 AppLogger.Warn("ScanOrchestrator", $"RunYaraOnFileAsync ({filePath})", ex);
-                result.Status = ScanStatus.Completed;
-                result.FinishedAt = DateTime.Now;
+                FinishYaraResult(result, filesScanned: 0, ex.Message, ct);
             }
 
             return result;
@@ -418,7 +455,7 @@ namespace optiCombat.Services
                     });
                 });
 
-                var allMatches = await _yara.ScanFilesAsync(files, yaraProgress, ct).ConfigureAwait(false);
+                var (allMatches, yaraError) = await CollectYaraMatchesAsync(() => _yara.ScanFilesAsync(files, yaraProgress, ct)).ConfigureAwait(false);
                 var exclusions = _exclusions.Current;
                 var filteredMatches = allMatches
                     .Where(m => !exclusions.IsFileExcluded(m.FilePath))
@@ -457,9 +494,9 @@ namespace optiCombat.Services
                     });
                 }
 
-                result.FilesScanned = files.Count;
-                result.Status = ct.IsCancellationRequested ? ScanStatus.Cancelled : ScanStatus.Completed;
-                result.FinishedAt = DateTime.Now;
+                FinishYaraResult(result, files.Count, yaraError, ct);
+                if (result.Status == ScanStatus.Error)
+                    return result;
 
                 progress?.Report(new ScanProgress
                 {
@@ -479,8 +516,7 @@ namespace optiCombat.Services
             catch (Exception ex)
             {
                 AppLogger.Warn("ScanOrchestrator", $"RunYaraOnFileListAsync ({targetPath})", ex);
-                result.Status = ScanStatus.Completed;
-                result.FinishedAt = DateTime.Now;
+                FinishYaraResult(result, filesScanned: 0, ex.Message, ct);
             }
 
             return result;
@@ -570,7 +606,7 @@ namespace optiCombat.Services
                     });
                 });
 
-                var allMatches = await _yara.ScanFolderAsync(folderPath, yaraProgress, ct);
+                var (allMatches, yaraError) = await CollectYaraMatchesAsync(() => _yara.ScanFolderAsync(folderPath, yaraProgress, ct));
 
                 // Filtre exclusions (dossiers + règles ignorées).
                 var exclusions = _exclusions.Current;
@@ -614,9 +650,9 @@ namespace optiCombat.Services
                     });
                 }
 
-                result.FilesScanned = total > 0 ? total : Math.Max(filesYara, 1);
-                result.Status = ct.IsCancellationRequested ? ScanStatus.Cancelled : ScanStatus.Completed;
-                result.FinishedAt = DateTime.Now;
+                FinishYaraResult(result, total > 0 ? total : Math.Max(filesYara, 1), yaraError, ct);
+                if (result.Status == ScanStatus.Error)
+                    return result;
 
                 progress?.Report(new ScanProgress
                 {
@@ -636,8 +672,7 @@ namespace optiCombat.Services
             catch (Exception ex)
             {
                 AppLogger.Warn("ScanOrchestrator", $"RunYaraOnFolderAsync ({folderPath})", ex);
-                result.Status = ScanStatus.Completed;
-                result.FinishedAt = DateTime.Now;
+                FinishYaraResult(result, filesScanned: 0, ex.Message, ct);
             }
 
             return result;

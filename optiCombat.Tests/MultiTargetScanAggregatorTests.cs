@@ -36,6 +36,22 @@ public sealed class MultiTargetScanAggregatorTests
     }
 
     [Fact]
+    public async Task Aggregate_reports_an_error_when_one_zone_failed()
+    {
+        var result = await MultiTargetScanAggregator.AggregateAsync(
+            ScanType.QuickScan,
+            new[] { @"C:\zoneA", @"C:\zoneB" },
+            (target, _, _) => Task.FromResult(target.EndsWith('A')
+                ? new ScanResult { Status = ScanStatus.Error, ErrorMessage = "YARA KO" }
+                : new ScanResult { Status = ScanStatus.Completed, FilesScanned = 3 }),
+            CancellationToken.None);
+
+        Assert.Equal(ScanStatus.Error, result.Status);
+        Assert.Equal("YARA KO", result.ErrorMessage);
+        Assert.Equal(3, result.FilesScanned);
+    }
+
+    [Fact]
     public async Task Aggregate_merges_same_file_detected_in_two_zones()
     {
         var path = @"C:\zone\evil.exe";

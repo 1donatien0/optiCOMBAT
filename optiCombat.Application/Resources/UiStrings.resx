@@ -578,6 +578,7 @@
   <data name="Scan_Zone_Done" xml:space="preserve"><value>Zone {0}/{1} terminée — {2:N0} fichier(s) analysés au total</value></data>
   <data name="Scan_Yara_Rule" xml:space="preserve"><value>YARA : règle {0}</value></data>
   <data name="Scan_Yara_Recursive" xml:space="preserve"><value>YARA : scan récursif de {0}…</value></data>
+  <data name="Scan_Yara_Failed" xml:space="preserve"><value>YARA n'a pas terminé l'analyse : {0}</value></data>
   <data name="Scan_Progress_Starting" xml:space="preserve"><value>Analyse de {0}…</value></data>
   <data name="YaraForge_AlreadyRunning" xml:space="preserve"><value>Mise à jour des règles de détection déjà en cours.</value></data>
   <data name="YaraForge_ContactError" xml:space="preserve"><value>Impossible de contacter le serveur de mise à jour : {0}</value></data>
