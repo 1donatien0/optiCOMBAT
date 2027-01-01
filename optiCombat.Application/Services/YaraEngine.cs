@@ -34,6 +34,14 @@ namespace optiCombat.Services
         /// <summary>Limite de caractères capturés depuis la sortie standard de yara.</summary>
         private const int MaxYaraStdoutCaptureChars = 2_000_000;
 
+        /// <summary>
+        /// Encodage du fichier <c>--scan-list</c>. yara64.exe est compilé en Unicode et lit la liste
+        /// en UTF-16 sans gérer de BOM (il serait collé au premier chemin) ; ailleurs, en octets bruts.
+        /// </summary>
+        private static readonly Encoding ScanListEncoding = OperatingSystem.IsWindows()
+            ? new UnicodeEncoding(bigEndian: false, byteOrderMark: false)
+            : new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
         public bool IsAvailable { get; private set; }
         public int RulesCount { get; private set; }
 
@@ -319,21 +327,32 @@ namespace optiCombat.Services
 
                 progress?.Report(LocalizationService.Format("Scan_Yara_Recursive", batch.Count.ToString()));
 
-                if (HasCompiled)
+                // yara n'accepte qu'une seule cible : tout argument placé avant elle est lu comme un
+                // fichier de règles. Le lot passe donc par un fichier de liste (--scan-list).
+                var listFile = Path.GetTempFileName();
+                try
                 {
-                    var args = new List<string> { "-N", "--compiled-rules", _compiledRulesPath };
-                    args.AddRange(batch);
-                    matches.AddRange(await RunYaraScanRecursiveAsync(args, ct, progress).ConfigureAwait(false));
-                }
-                else
-                {
-                    foreach (var ruleFile in Directory.GetFiles(_rulesDirectory, "*.yar"))
+                    await File.WriteAllLinesAsync(listFile, batch, ScanListEncoding, CancellationToken.None).ConfigureAwait(false);
+
+                    if (HasCompiled)
                     {
-                        if (ct.IsCancellationRequested) break;
-                        var args = new List<string> { "-N", ruleFile };
-                        args.AddRange(batch);
+                        var args = new[] { "-N", "--compiled-rules", "--scan-list", _compiledRulesPath, listFile };
                         matches.AddRange(await RunYaraScanRecursiveAsync(args, ct, progress).ConfigureAwait(false));
                     }
+                    else
+                    {
+                        foreach (var ruleFile in Directory.GetFiles(_rulesDirectory, "*.yar"))
+                        {
+                            if (ct.IsCancellationRequested) break;
+                            var args = new[] { "-N", "--scan-list", ruleFile, listFile };
+                            matches.AddRange(await RunYaraScanRecursiveAsync(args, ct, progress).ConfigureAwait(false));
+                        }
+                    }
+                }
+                finally
+                {
+                    try { File.Delete(listFile); }
+                    catch (Exception ex) { AppLogger.Warn("YaraEngine", "Suppression de la liste de scan", ex); }
                 }
             }
 

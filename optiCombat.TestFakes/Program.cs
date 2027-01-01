@@ -6,6 +6,7 @@
 //   delay=<ms>              attente avant de répondre (annulation / délais)
 //   stdin=read              lit l'entrée standard et l'ajoute à « <exe>.stdin »
 //   write=<chemin>|<texte>  crée un fichier (simule un outil qui écrit sur disque)
+//   copylast=<chemin>       copie le fichier passé en dernier argument (liste temporaire…)
 //   ---stdout---            les lignes suivantes vont sur la sortie standard
 //   ---stderr---            les lignes suivantes vont sur la sortie d'erreur
 // Les arguments reçus sont ajoutés à « <chemin de l'exécutable>.args » (une ligne par appel,
@@ -73,6 +74,9 @@ internal static class Program
                     break;
                 case "delay":
                     delay = int.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+                    break;
+                case "copylast":
+                    File.Copy(args[^1], value, overwrite: true);
                     break;
                 case "write":
                     var bar = value.IndexOf('|', StringComparison.Ordinal);

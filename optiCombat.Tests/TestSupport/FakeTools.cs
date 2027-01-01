@@ -44,6 +44,7 @@ internal static class FakeTools
         string stderr = "",
         int delayMs = 0,
         bool readStdin = false,
+        string? copyLastArgTo = null,
         params (string Path, string Content)[] writes)
     {
         var sb = new StringBuilder();
@@ -52,6 +53,8 @@ internal static class FakeTools
             sb.Append("stdin=read\n");
         if (delayMs > 0)
             sb.Append("delay=").Append(delayMs).Append('\n');
+        if (copyLastArgTo != null)
+            sb.Append("copylast=").Append(copyLastArgTo).Append('\n');
         foreach (var (path, content) in writes)
             sb.Append("write=").Append(path).Append('|').Append(content).Append('\n');
         sb.Append("---stdout---\n").Append(stdout.Replace("\r\n", "\n", StringComparison.Ordinal));

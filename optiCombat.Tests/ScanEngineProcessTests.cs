@@ -314,6 +314,41 @@ public sealed class YaraEngineProcessTests : IDisposable
         Assert.Empty(await Create().ScanFilesAsync(Array.Empty<string>()));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task File_list_scan_passes_a_single_target_to_yara(bool compiled)
+    {
+        // yara lit tout argument placé avant la cible comme un fichier de règles.
+        if (compiled)
+            CompileSucceeds();
+        else
+            File.Delete(_yarac);
+        var files = new[] { Sample("é t é.bin"), Sample("b.bin") };
+        var listCopy = Path.Combine(_root, "list.copy");
+        FakeTools.Script(_yara, "N", stdout: $"R {files[0]}\n", copyLastArgTo: listCopy);
+
+        var matches = await Create().ScanFilesAsync(files);
+
+        Assert.All(matches, m => Assert.Equal(files[0], m.FilePath));
+        var calls = FakeTools.Calls(_yara);
+        Assert.Equal(compiled ? 1 : 2, calls.Count);
+        Assert.All(calls, call =>
+        {
+            Assert.Contains("--scan-list", call);
+            Assert.DoesNotContain(files[0], call);
+            Assert.Equal(compiled ? ".yarc" : ".yar", Path.GetExtension(call[^2]));
+            Assert.False(File.Exists(call[^1])); // liste temporaire supprimée
+        });
+
+        // yara64.exe lit la liste en UTF-16 sans BOM.
+        var encoding = OperatingSystem.IsWindows()
+            ? new System.Text.UnicodeEncoding(false, false)
+            : (System.Text.Encoding)new System.Text.UTF8Encoding(false);
+        var expected = encoding.GetBytes(string.Concat(files.Select(f => f + Environment.NewLine)));
+        Assert.Equal(expected, File.ReadAllBytes(listCopy));
+    }
+
     [Fact]
     public async Task Cancellation_kills_yara()
     {
